@@ -3,6 +3,8 @@ name: Deploy to Supabase
 on:
   push:
     branches: [main]
+  repository_dispatch:
+    types: [sync-from-3d]
   workflow_dispatch:
 
 jobs:
