@@ -1,0 +1,64 @@
+name: Deploy to Supabase
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout deploy repo
+        uses: actions/checkout@v4
+
+      - name: Pull latest from 3D source repo
+        run: |
+          git clone --depth 1 https://github.com/factspark23-hash/3D.git source-repo
+          rm -rf public/*
+          cp -r source-repo/index.html public/
+          cp -r source-repo/src public/
+          cp -r source-repo/models public/
+          cp -r source-repo/server.js public/
+          cp -r source-repo/README.md public/
+          rm -rf source-repo
+
+          # Add deploy-config.js after app.js in index.html
+          sed -i 's|<script src="src/app.js"></script>|<script src="src/app.js"></script>\n    <script>window.__SUPABASE_FN_URL = "https://${{ secrets.SUPABASE_PROJECT_REF }}.functions.supabase.co";</script>\n    <script src="deploy-config.js"></script>|' public/index.html
+
+          echo "Files synced:"
+          ls -la public/
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v1
+        with:
+          deno-version: v1.x
+
+      - name: Verify edge functions
+        run: |
+          deno check supabase/functions/serve-site/index.ts
+          deno check supabase/functions/api-proxy/index.ts
+          echo "Edge functions OK"
+
+      - name: Install Supabase CLI
+        run: |
+          npm install -g supabase
+
+      - name: Deploy to Supabase
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          supabase link --project-ref $SUPABASE_PROJECT_REF
+          supabase functions deploy serve-site --no-verify-jwt
+          supabase functions deploy api-proxy --no-verify-jwt
+          echo "Deployed successfully"
+
+      - name: Commit synced files (for reference)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/
+          git diff --staged --quiet || git commit -m "sync: pull latest from 3D repo"
+          git push || true
